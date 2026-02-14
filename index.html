@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Universal AI Chat Interface</title>
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Marked.js for Markdown -->
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+  <style>
+    html, body {
+      height: 100%;
+    }
+    pre {
+      background:#111;
+      color:#0f0;
+      padding:10px;
+      border-radius:8px;
+      overflow:auto;
+    }
+  </style>
+</head>
+
+<body class="bg-gray-100 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+
+<!-- Loader -->
+<div id="loading" class="flex items-center justify-center h-screen text-xl">
+  Loading App...
+</div>
+
+<div id="app" class="hidden min-h-screen flex flex-col">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between px-4 py-3 border-b border-gray-300 dark:border-gray-700">
+    <div class="flex items-center gap-2">
+      <button id="menuBtn" class="md:hidden text-xl">☰</button>
+      <h1 class="font-semibold">Universal AI</h1>
+    </div>
+    <div class="flex items-center gap-3">
+      <button id="darkToggle">🌙</button>
+      <button id="settingsBtn">⚙</button>
+    </div>
+  </div>
+
+  <div class="flex flex-1 overflow-hidden">
+
+    <!-- Sidebar -->
+    <div id="sidebar" class="fixed md:relative z-20 md:z-0 bg-white dark:bg-gray-800 w-64 h-full md:h-auto transform md:translate-x-0 -translate-x-full transition duration-300 border-r border-gray-300 dark:border-gray-700 flex flex-col">
+      <div class="p-3">
+        <button id="newChat" class="w-full bg-blue-500 text-white rounded p-2">+ New Chat</button>
+      </div>
+      <div id="chatList" class="flex-1 overflow-y-auto px-2"></div>
+    </div>
+
+    <!-- Main Chat -->
+    <div class="flex-1 flex flex-col">
+
+      <div id="messages" class="flex-1 overflow-y-auto p-4 space-y-4"></div>
+
+      <!-- Input -->
+      <div class="border-t border-gray-300 dark:border-gray-700 p-2">
+        <div class="flex gap-2">
+          <textarea id="input" rows="1" class="flex-1 resize-none border rounded p-2 dark:bg-gray-800"></textarea>
+          <button id="sendBtn" class="bg-blue-500 text-white px-4 rounded">Send</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- Settings Modal -->
+<div id="settingsModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center">
+  <div class="bg-white dark:bg-gray-800 p-6 rounded w-80 space-y-3">
+    <h2 class="font-bold text-lg">Settings</h2>
+    <input id="apiKey" placeholder="OpenRouter API Key" type="password" class="w-full p-2 border rounded dark:bg-gray-700"/>
+    <input id="modelName" placeholder="Model" class="w-full p-2 border rounded dark:bg-gray-700"/>
+    <textarea id="systemPrompt" placeholder="System Prompt" class="w-full p-2 border rounded dark:bg-gray-700"></textarea>
+    <button id="saveSettings" class="bg-green-500 w-full text-white p-2 rounded">Save</button>
+  </div>
+</div>
+
+<script>
+(function(){
+
+const $ = id => document.getElementById(id);
+
+/* ---------- STATE ---------- */
+let chats = JSON.parse(localStorage.getItem("chats")||"[]");
+let currentChat = localStorage.getItem("currentChat") || null;
+
+/* ---------- INIT ---------- */
+function init(){
+  applyTheme();
+  renderChats();
+  if(!currentChat) createChat();
+  renderMessages();
+  $("loading").style.display="none";
+  $("app").classList.remove("hidden");
+}
+
+/* ---------- THEME ---------- */
+function applyTheme(){
+  const dark = localStorage.getItem("darkMode")==="true";
+  document.documentElement.classList.toggle("dark", dark);
+}
+
+/* ---------- CHAT ---------- */
+function createChat(){
+  const id = Date.now();
+  chats.push({id, name:"New Chat", messages:[]});
+  currentChat = id;
+  save();
+  renderChats();
+  renderMessages();
+}
+
+function save(){
+  localStorage.setItem("chats", JSON.stringify(chats));
+  localStorage.setItem("currentChat", currentChat);
+}
+
+function renderChats(){
+  $("chatList").innerHTML="";
+  chats.forEach(c=>{
+    const div=document.createElement("div");
+    div.className="p-2 cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700 flex justify-between";
+    div.innerHTML=`<span>${c.name}</span>
+    <button data-id="${c.id}" class="text-red-500">x</button>`;
+    div.onclick=()=>{currentChat=c.id;save();renderMessages();};
+    div.querySelector("button").onclick=(e)=>{
+      e.stopPropagation();
+      chats=chats.filter(x=>x.id!=c.id);
+      currentChat=null;
+      save();
+      renderChats();
+      createChat();
+    };
+    $("chatList").appendChild(div);
+  });
+}
+
+function renderMessages(){
+  const chat=chats.find(c=>c.id==currentChat);
+  $("messages").innerHTML="";
+  if(!chat) return;
+  chat.messages.forEach(m=>{
+    addMessage(m.role, m.content, false);
+  });
+}
+
+/* ---------- MESSAGE ---------- */
+function addMessage(role, text, animate=true){
+  const div=document.createElement("div");
+  div.className=role==="user"?"text-right":"text-left";
+  const bubble=document.createElement("div");
+  bubble.className="inline-block p-3 rounded max-w-[80%] bg-gray-200 dark:bg-gray-700";
+  div.appendChild(bubble);
+  $("messages").appendChild(div);
+
+  if(animate){
+    let i=0;
+    const interval=setInterval(()=>{
+      bubble.innerHTML = marked.parse(text.slice(0,i));
+      i++;
+      if(i>text.length) clearInterval(interval);
+      $("messages").scrollTop=999999;
+    },10);
+  }else{
+    bubble.innerHTML = marked.parse(text);
+  }
+}
+
+/* ---------- SEND ---------- */
+async function send(){
+  const input=$("input");
+  const text=input.value.trim();
+  if(!text) return;
+  input.value="";
+  const chat=chats.find(c=>c.id==currentChat);
+
+  chat.messages.push({role:"user", content:text});
+  addMessage("user",text,false);
+
+  const aiMsg={role:"assistant",content:""};
+  chat.messages.push(aiMsg);
+  addMessage("assistant","...",false);
+
+  save();
+
+  try{
+    const res = await fetch("https://openrouter.ai/api/v1/chat/completions",{
+      method:"POST",
+      headers:{
+        "Content-Type":"application/json",
+        "Authorization":"Bearer "+localStorage.getItem("apiKey")
+      },
+      body: JSON.stringify({
+        model: localStorage.getItem("model") || "deepseek/deepseek-r1:free",
+        messages: chat.messages
+      })
+    });
+
+    const data=await res.json();
+    const output=data.choices?.[0]?.message?.content || "Error";
+    aiMsg.content=output;
+    save();
+    renderMessages();
+
+  }catch(e){
+    aiMsg.content="Error contacting API";
+    renderMessages();
+  }
+}
+
+/* ---------- SETTINGS ---------- */
+$("settingsBtn").onclick=()=>{
+  $("settingsModal").classList.remove("hidden");
+  $("apiKey").value=localStorage.getItem("apiKey")||"";
+  $("modelName").value=localStorage.getItem("model")||"";
+  $("systemPrompt").value=localStorage.getItem("systemPrompt")||"";
+};
+
+$("saveSettings").onclick=()=>{
+  localStorage.setItem("apiKey",$("apiKey").value);
+  localStorage.setItem("model",$("modelName").value);
+  localStorage.setItem("systemPrompt",$("systemPrompt").value);
+  $("settingsModal").classList.add("hidden");
+};
+
+/* ---------- UI ---------- */
+$("sendBtn").onclick=send;
+$("input").addEventListener("keydown",e=>{
+  if(e.key==="Enter" && !e.shiftKey){
+    e.preventDefault();
+    send();
+  }
+});
+$("newChat").onclick=createChat;
+$("darkToggle").onclick=()=>{
+  const d = localStorage.getItem("darkMode")==="true";
+  localStorage.setItem("darkMode", !d);
+  applyTheme();
+};
+$("menuBtn").onclick=()=>{
+  $("sidebar").classList.toggle("-translate-x-full");
+};
+
+/* ---------- START ---------- */
+init();
+
+})();
+</script>
+
+</body>
+</html>
